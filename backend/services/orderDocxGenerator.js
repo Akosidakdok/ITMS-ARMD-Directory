@@ -22,6 +22,7 @@ import {
 import { getOrderPurposeDefinition } from '../utils/orderCatalog.js';
 import { ORDER_CATALOG } from '../utils/orderCatalog.js';
 import { formatOfficialOrderNumber } from '../../shared/orderNumber.js';
+import { generateTerminationDesignationDocx, TDS_TEMPLATE_KEY, TDS_TEMPLATE_VERSION } from './terminationDesignationTemplate.js';
 
 export const ORDER_TEMPLATE_KEY = 'pnp-itms-letter-orders';
 export const ORDER_TEMPLATE_VERSION = '1.12.0';
@@ -167,16 +168,6 @@ const buildOrderBodyElements = order => {
     const fromUnit = safeText(data.fromUnit || 'current unit');
     const toUnit = safeText(data.toUnit || 'new unit');
     const lead = `Following-named personnel of this Service are relieved from ${fromUnit} and reassigned to ${toUnit} effective ${effective}.`.replace(/\s+/g, ' ').trim();
-    elements.push(paragraph([run(lead)], { alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 720 } }));
-    elements.push(blankParagraph());
-    personnel.forEach(p => {
-      elements.push(textParagraph(`${p.rank ? `${p.rank} ` : ''}${p.fullName || ''}`.trim(), { indent: { left: 1701 } }));
-    });
-  }
-  // 4. Termination of Designation (TDS)
-  else if (order.purposeCode === 'TDS') {
-    const reason = safeText(data.reason || 'administrative relief');
-    const lead = `Following-named personnel of this Service are relieved from their designation effective ${effective} due to ${reason}.`.replace(/\s+/g, ' ').trim();
     elements.push(paragraph([run(lead)], { alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 720 } }));
     elements.push(blankParagraph());
     personnel.forEach(p => {
@@ -410,7 +401,8 @@ export const computeOrderSourceHash = order => {
       role: p.role,
       sequence: p.sequence,
       rank: p.rank,
-      fullName: p.fullName
+      fullName: p.fullName,
+      ...(order.purposeCode === 'TDS' ? { badgeNo: p.badgeNo, designation: p.designation, unit: p.unit } : {})
     })),
     purposeData: order.purposeData || {},
     description: safeText(order.description)
@@ -419,8 +411,8 @@ export const computeOrderSourceHash = order => {
 };
 
 export const buildOrderGenerationManifest = order => ({
-  templateKey: ORDER_TEMPLATE_KEY,
-  templateVersion: ORDER_TEMPLATE_VERSION,
+  templateKey: order.purposeCode === 'TDS' ? TDS_TEMPLATE_KEY : ORDER_TEMPLATE_KEY,
+  templateVersion: order.purposeCode === 'TDS' ? TDS_TEMPLATE_VERSION : ORDER_TEMPLATE_VERSION,
   generatedAt: new Date().toISOString(),
   generatedBy: order.generatedBy || order.updatedBy || order.createdBy || 'system',
   orderNumber: order.orderNumber || order.orderNo || 'NUMBER PENDING',
@@ -432,6 +424,13 @@ export const buildOrderGenerationManifest = order => ({
 export const generateOrderDocx = async order => {
   if (!(order.orderNumber || order.orderNo)) {
     throw new Error('A generated order document requires an officially issued order number.');
+  }
+  if (order.purposeCode === 'TDS') {
+    const seriesHeading = ORDER_CATALOG.series.find(option => option.value === order.series)?.heading || 'GENERAL ORDERS';
+    return {
+      buffer: generateTerminationDesignationDocx(order, getPersonnel(order), formatDate, seriesHeading),
+      manifest: buildOrderGenerationManifest(order)
+    };
   }
   const pnpLogo = fs.readFileSync(pnpLogoPath);
   const itmsLogo = fs.readFileSync(itmsLogoPath);

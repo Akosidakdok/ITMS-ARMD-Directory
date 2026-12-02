@@ -27,9 +27,14 @@
     {
       "value": "TDS",
       "label": "TDS — Termination of Designation",
-      "templateKey": "personnel-status",
+      "templateKey": "pnp-itms-termination-of-designation",
       "narrativeKey": "termination-of-designation",
-      "fields": [{ "key": "reason", "label": "Reason for termination", "type": "textarea", "required": true }],
+      "fields": [
+        { "key": "designation", "label": "Designation being terminated", "type": "text", "required": true },
+        { "key": "assignedUnit", "label": "Office / division of designation", "type": "unit", "required": true },
+        { "key": "originalDesignationOrder", "label": "Original designation order number", "type": "text", "required": true },
+        { "key": "originalDesignationOrderDate", "label": "Original designation order date", "type": "date", "required": true }
+      ],
       "personnelRoles": [{ "code": "affected", "label": "Personnel whose designation ends", "multiple": true, "required": true }]
     },
     {

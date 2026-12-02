@@ -1,4 +1,5 @@
 import { PNP_LOGO_BASE64, ITMS_LOGO_BASE64 } from './pnpLogos';
+import { getTerminationDesignationSlots } from '../../../../shared/terminationOfDesignation.js';
 import {
   ORDER_SERIES_HEADINGS,
   ORDER_PURPOSE_DEFINITIONS,
@@ -208,12 +209,12 @@ export const buildCanonicalOrderDocumentHtml = (
       return `<p class="pais-personnel-item" style="margin: 0; padding-left: 85px; font-size: 12pt; line-height: 1.2;">${escapeHtml(rankName)}</p>`;
     }).join('\n');
   } else if (order.purposeCode === 'TDS') {
-    const reason = safeText(data.reason || 'administrative relief');
-    narrative = `Following-named personnel of this Service are relieved from their designation effective ${escapeHtml(effectiveDateStr)} due to ${escapeHtml(reason)}.`.replace(/\s+/g, ' ').trim();
-    customPersonnelListHtml = personnel.map(p => {
-      const rankName = `${p.rank ? `${p.rank} ` : ''}${p.fullName || ''}`.trim();
-      return `<p class="pais-personnel-item" style="margin: 0; padding-left: 85px; font-size: 12pt; line-height: 1.2;">${escapeHtml(rankName)}</p>`;
-    }).join('\n');
+    const narratives = personnel.map(person => {
+      const slots = getTerminationDesignationSlots(order, person, formatOrderDate);
+      return `Designation of <strong>${escapeHtml(slots.PERSONNEL.trim())}</strong> ${escapeHtml(slots.DESIGNATION)}, ITMS, Philippine National Police${escapeHtml(slots.REFERENCE_PREFIX)}${slots.REFERENCE ? `<em>${escapeHtml(slots.REFERENCE)}</em>` : ''}, is terminated effective ${escapeHtml(slots.EFFECTIVE_DATE)}.`;
+    });
+    narrative = narratives[0] || '';
+    customPersonnelListHtml = narratives.slice(1).map(text => `<p class="pais-narrative-p" style="margin: 0 0 12px; text-align: justify; text-indent: 42pt; font-size: 12pt; line-height: 1.2;">${text}</p>`).join('\n');
   } else if (isTravel) {
     const destinations = Array.isArray(data.destinations)
       ? data.destinations.filter(Boolean).join(' and ')
@@ -278,10 +279,10 @@ export const buildCanonicalOrderDocumentHtml = (
   const signatory = safeText(order.signatory || 'RANDI M PATIÑO');
   const signatoryRank = safeText(order.signatoryRank || 'Police Colonel');
   const signatoryTitle = safeText(order.signatoryTitle || 'Chief of Staff');
-  const certifyingOfficial = safeText(order.certifyingOfficial || 'ROSE ANNE R SUCGANG');
+  const certifyingOfficial = safeText(order.certifyingOfficial || (order.purposeCode === 'TDS' ? 'JOHANNES GOLD L AQUINO' : 'ROSE ANNE R SUCGANG'));
   const certifyingOfficialRank = safeText(order.certifyingOfficialRank || 'Police Lieutenant Colonel');
   const certifyingOfficialPosition = safeText(order.certifyingOfficialPosition || 'OIC, Administrative and Resource Management Division');
-  const distribution = safeText(order.distribution || 'B');
+  const distribution = safeText(order.distribution || (order.purposeCode === 'TDS' ? 'A' : 'B'));
 
   return `
 <div class="pais-order-document-root" style="font-family: Arial, Helvetica, sans-serif; font-size: 12pt; line-height: 1.15; color: #000000; box-sizing: border-box;">
@@ -330,7 +331,7 @@ export const buildCanonicalOrderDocumentHtml = (
   <!-- SUBJECT OR PURPOSE HEADING -->
   ${purposeHeading ? `
   <div class="pais-subject-container" style="margin-bottom: 14px; text-align: center;">
-    <p class="pais-subject-p" style="margin: 0; font-weight: bold; font-size: 12pt; text-align: center; text-transform: uppercase;">${purposeHeading}</p>
+    <p class="pais-subject-p" style="margin: 0; font-weight: bold; font-size: 12pt; text-align: center; text-transform: uppercase;${order.purposeCode === 'TDS' ? ' text-decoration: underline;' : ''}">${purposeHeading}</p>
   </div>
   ` : `
   <div class="pais-subject-container" style="margin-bottom: 14px;">

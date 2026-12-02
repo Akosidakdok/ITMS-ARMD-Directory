@@ -59,3 +59,18 @@ test('purpose payload validation uses the selected definition', () => {
     /Destination\(s\).*required/i
   );
 });
+
+test('TDS collects the designation and original order required by its reference template', () => {
+  const definition = catalog.purposes.find(purpose => purpose.value === 'TDS');
+  assert.equal(definition.templateKey, 'pnp-itms-termination-of-designation');
+  assert.deepEqual(validateOrderPurposePayload({
+    purposeCode: 'TDS',
+    purposeData: {
+      designation: 'Assistant Chief', assignedUnit: 'Information Systems Security Division',
+      originalDesignationOrder: 'ITMS-GO-DES-2026-108', originalDesignationOrderDate: '2026-03-19'
+    },
+    personnelInvolvement: [{ personnelId: 'p-1', role: 'affected' }]
+  }), []);
+  const errors = validateOrderPurposePayload({ purposeCode: 'TDS', purposeData: { reason: 'Relief' } }).join(' ');
+  assert.match(errors, /Designation being terminated.*Office \/ division.*Original designation order number.*Original designation order date/);
+});

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import mammoth from 'mammoth';
+import fs from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
-import { formatDocumentOrderNumber, generateOrderDocx } from '../backend/services/orderDocxGenerator.js';
+import { computeOrderSourceHash, formatDocumentOrderNumber, generateOrderDocx } from '../backend/services/orderDocxGenerator.js';
 import { isDocxZip } from '../backend/services/orderDocumentStorage.js';
 
 test('generates a reference-based DOCX with order and personnel content', async () => {
@@ -141,4 +142,65 @@ test('generates an Award-purpose Administrative Order with citation and recipien
   assert.match(converted.value, /For meritorious service in support of ITMS operations/);
   assert.match(converted.value, /ALEX REYES/);
   assert.match(converted.value, /Award recipient/i);
+});
+
+const terminationOrder = {
+  orderNumber: 'ITMS-GO-TDS-2026-0045', series: 'GO', purposeCode: 'TDS',
+  issuedDate: '2026-12-02', effectiveDate: '2026-12-03',
+  purposeData: {
+    designation: 'Assistant Chief', assignedUnit: 'Information Systems Security Division',
+    originalDesignationOrder: 'ITMS-GO-DES-2026-108', originalDesignationOrderDate: '2026-03-19',
+    reason: 'Legacy reason that is not part of the reference format'
+  },
+  personnelSnapshot: [{ personnelId: 'p-1', role: 'affected', sequence: 1, rank: 'PLTCOL', fullName: 'JUVENAL A RIMANDO', badgeNo: 'O-16846' }]
+};
+
+test('TDS selects the supplied Word template and preserves its non-body package parts', async () => {
+  const { buffer, manifest } = await generateOrderDocx(terminationOrder);
+  assert.equal(manifest.templateKey, 'pnp-itms-termination-of-designation');
+  assert.equal(manifest.templateVersion, '1.0.0');
+  const parts = unzipSync(buffer);
+  const reference = unzipSync(fs.readFileSync(new URL('../docs/reference-materials/orders/Termination of Designation.docx', import.meta.url)));
+  assert.deepEqual(Object.keys(parts).sort(), Object.keys(reference).sort());
+  for (const name of Object.keys(reference).filter(name => name !== 'word/document.xml')) {
+    assert.deepEqual(parts[name], reference[name], `${name} must stay unchanged`);
+  }
+  const sourceXml = strFromU8(reference['word/document.xml']);
+  const xml = strFromU8(parts['word/document.xml']);
+  assert.equal(xml.match(/<w:sectPr[\s\S]*?<\/w:sectPr>/)[0], sourceXml.match(/<w:sectPr[\s\S]*?<\/w:sectPr>/)[0]);
+  assert.match(xml, /<w:u w:val="single"\/>/);
+  const { value } = await mammoth.extractRawText({ buffer });
+  assert.match(value, /NUMBER ITMS-GO-TDS-2026-0045/);
+  assert.match(value, /Designation of PLTCOL JUVENAL A RIMANDO O-16846 as Assistant Chief, Information Systems Security Division, ITMS, Philippine National Police, as published in ITMS General Orders Number ITMS-GO-DES-2026-108 dated March 19, 2026, is terminated effective December 3, 2026\./);
+  assert.doesNotMatch(value, /relieved from their designation|Legacy reason|\{\{/);
+});
+
+test('TDS fills current order fields and repeats the reference paragraph for multiple personnel', async () => {
+  const { buffer } = await generateOrderDocx({
+    ...terminationOrder, series: 'SO', orderNumber: 'ITMS-SO-TDS-2027-0001', issuedDate: '2027-01-05', effectiveDate: '2027-01-06',
+    authorityText: 'BY COMMAND OF THE DIRECTOR:', signatory: 'TEST COMMAND SIGNER', signatoryRank: 'Police General', signatoryTitle: 'Director',
+    certifyingOfficial: 'TEST CERTIFIER', certifyingOfficialRank: 'Police Major', certifyingOfficialPosition: 'Chief, Test Division', distribution: 'C',
+    description: 'Additional directive <&> with literal {{SIGNATORY}}.',
+    purposeData: { designation: 'Deputy <&> Chief', assignedUnit: 'Test Division', originalDesignationOrder: 'ITMS-SO-DES-2026-0021', originalDesignationOrderDate: '2026-11-01' },
+    personnelSnapshot: [
+      { sequence: 2, rank: 'PCOL', fullName: 'SECOND OFFICER', badgeNo: 'O-002' },
+      { sequence: 1, rank: 'PLTCOL', fullName: 'FIRST OFFICER', badgeNo: 'O-001' }
+    ]
+  });
+  const { value } = await mammoth.extractRawText({ buffer });
+  assert.match(value, /SPECIAL ORDERS/);
+  assert.match(value, /NUMBER ITMS-SO-TDS-2027-0001/);
+  assert.match(value, /January 5, 2027/);
+  assert.equal((value.match(/Designation of /g) || []).length, 2);
+  assert.ok(value.indexOf('FIRST OFFICER') < value.indexOf('SECOND OFFICER'));
+  assert.match(value, /FIRST OFFICER O-001 as Deputy <&> Chief, Test Division/);
+  assert.match(value, /ITMS Special Orders Number ITMS-SO-DES-2026-0021 dated November 1, 2026, is terminated effective January 6, 2027/);
+  for (const field of ['BY COMMAND OF THE DIRECTOR:', 'TEST COMMAND SIGNER', 'Police General', 'TEST CERTIFIER', 'Police Major', 'Chief, Test Division', '“C”']) assert.ok(value.includes(field), field);
+  assert.match(value, /Additional directive <&> with literal \{\{SIGNATORY\}\}\./);
+  assert.doesNotMatch(value, /RIMANDO|16846|RANDI|AQUINO|March 19|December 3|Resource Management Division/);
+});
+
+test('TDS includes badge and designation snapshot changes in the generation source hash', () => {
+  const changed = { ...terminationOrder, personnelSnapshot: [{ ...terminationOrder.personnelSnapshot[0], badgeNo: 'O-999' }] };
+  assert.notEqual(computeOrderSourceHash(changed), computeOrderSourceHash(terminationOrder));
 });

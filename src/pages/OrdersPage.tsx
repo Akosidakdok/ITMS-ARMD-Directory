@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
+import { TDS_TEMPLATE_KEY } from '../../shared/terminationOfDesignation.js';
 import {
   Award,
   CalendarDays,
@@ -9,7 +10,6 @@ import {
   Edit3,
   Eye,
   FilePenLine,
-  FilePlus2,
   FileText,
   Filter,
   Loader2,
@@ -114,6 +114,8 @@ const ORDER_FIELD_HELP: Record<string, string> = {
   detailStartDate: 'The first day the detail applies.',
   detailEndDate: 'The last day of the detail, if one has been set.',
   originalDetailOrder: 'Enter the order number or reference for the existing detail.',
+  originalDesignationOrder: 'Enter the full order number that originally designated the personnel, such as ITMS-GO-DES-2026-108.',
+  originalDesignationOrderDate: 'Enter the date of the original designation order.',
   extensionEndDate: 'The last day covered by the extension.',
   destinations: 'List each destination, in travel sequence if there is more than one.',
   travelStartDate: 'The first day of official travel.',
@@ -157,7 +159,8 @@ const hasGeneratedOrderDocument = (order: OrderRecord) => {
   return Boolean(order.generatedDocument?.storagePath);
 };
 
-const hasOneInchItmsSeal = (order: OrderRecord) => {
+const hasCurrentOrderTemplate = (order: OrderRecord) => {
+  if (order.purposeCode === 'TDS') return order.generatedDocument?.templateKey === TDS_TEMPLATE_KEY;
   const [major, minor] = (order.generatedDocument?.templateVersion || '').split('.').map(Number);
   return major > 1 || (major === 1 && minor >= 12);
 };
@@ -1390,9 +1393,6 @@ export const OrdersPage = () => {
             </button>
           ) : (
             <>
-              <button type="button" onClick={() => setActiveView('templates')} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-                <FilePlus2 size={17} /> Document Templates
-              </button>
               <button type="button" onClick={() => setActiveView('calendar')} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
                 <CalendarDays size={17} /> View Leave Calendar
               </button>
@@ -1885,10 +1885,12 @@ export const OrdersPage = () => {
                 <p className="mt-1 text-xs text-teal-800">Document Editor changes are saved as a separate local draft.</p>
                 {hasGeneratedOrderDocument(selectedOrder) ? (
                   <div className="mt-3 grid grid-cols-2 gap-2">
-                    {!hasOneInchItmsSeal(selectedOrder) && <p className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    {!hasCurrentOrderTemplate(selectedOrder) && <p className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                       {canEdit && !LOCKED_ORDER_STATUSES.has(selectedOrderStatus || '')
-                        ? 'This saved document uses an earlier letterhead. Regenerate it to apply the 1-inch ITMS seal in View and Download.'
-                        : 'This saved document uses an earlier letterhead and is preserved as issued.'}
+                        ? selectedOrder.purposeCode === 'TDS'
+                          ? 'Regenerate this saved document to apply the Termination of Designation template in View and Download.'
+                          : 'This saved document uses an earlier letterhead. Regenerate it to apply the 1-inch ITMS seal in View and Download.'
+                        : 'This saved document uses an earlier template and is preserved as issued.'}
                     </p>}
                     <button
                       type="button"
@@ -1908,11 +1910,11 @@ export const OrdersPage = () => {
                     {canEdit && !LOCKED_ORDER_STATUSES.has(selectedOrderStatus || '') && (
                       <button
                         type="button"
-                        onClick={() => void regenerateSelectedOrderDocument(selectedOrder, !hasOneInchItmsSeal(selectedOrder))}
+                        onClick={() => void regenerateSelectedOrderDocument(selectedOrder, !hasCurrentOrderTemplate(selectedOrder))}
                         disabled={regeneratingDocument}
                         className="col-span-2 inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-teal-300 bg-white px-3 py-2 text-xs font-semibold text-teal-700 hover:bg-teal-100 disabled:opacity-60"
                       >
-                        <RefreshCw size={15} className={regeneratingDocument ? 'animate-spin' : ''} /> {regeneratingDocument ? 'Regenerating...' : hasOneInchItmsSeal(selectedOrder) ? 'Regenerate document' : 'Regenerate and view with 1-inch ITMS seal'}
+                        <RefreshCw size={15} className={regeneratingDocument ? 'animate-spin' : ''} /> {regeneratingDocument ? 'Regenerating...' : hasCurrentOrderTemplate(selectedOrder) ? 'Regenerate document' : selectedOrder.purposeCode === 'TDS' ? 'Regenerate and view TDS template' : 'Regenerate and view with 1-inch ITMS seal'}
                       </button>
                     )}
                     <button
